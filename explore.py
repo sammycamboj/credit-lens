@@ -1,9 +1,9 @@
 # scratch file to explore and understand the data before building the model
 
-import pandas as pd
-import matplotlib.pyplot as plt
 
-df = pd.read_excel("data/default_of_credit_card_clients.xls", header=1)
+from data_prep import load_data
+
+df = load_data()
 print(df.head())
 
 print(df.shape)
