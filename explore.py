@@ -1,12 +1,18 @@
 # scratch file to explore and understand the data before building the model
-
+import pandas as pd
 
 from data_prep import load_data
 
 df = load_data()
 print(df.head())
+print(df[["AGE", "LIMIT_BAL"]].describe())
+df["AGE_BAND"] = pd.cut(df["AGE"], bins=[20, 30, 40, 50, 60, 80])
+print(df.groupby("AGE_BAND")["default payment next month"].agg(["mean", "count"]))
 
-print(df.shape)
+df["LIMIT_BAND"] = pd.cut(df["LIMIT_BAL"], bins=[0, 50000, 100000, 200000, 300000, 1000000])
+print(df.groupby("LIMIT_BAND")["default payment next month"].agg(["mean", "count"]))
+
+""" print(df.shape)
 df.info()
 
 print(df.isna().sum())
@@ -32,4 +38,4 @@ ax.bar_label(ax.containers[0], labels=counts.values)
 plt.title("Default Payment Rate by Repayment Status")
 plt.xlabel("Repayment status, most recent month (1+ = months late)")
 plt.ylabel("Default Payment Rate")
-plt.show()
+plt.show() """
