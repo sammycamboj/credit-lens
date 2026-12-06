@@ -9,8 +9,34 @@ print(df[["AGE", "LIMIT_BAL"]].describe())
 df["AGE_BAND"] = pd.cut(df["AGE"], bins=[20, 30, 40, 50, 60, 80])
 print(df.groupby("AGE_BAND")["default payment next month"].agg(["mean", "count"]))
 
-df["LIMIT_BAND"] = pd.cut(df["LIMIT_BAL"], bins=[0, 50000, 100000, 200000, 300000, 1000000])
+df["LIMIT_BAND"] = pd.cut(
+    df["LIMIT_BAL"], bins=[0, 50000, 100000, 200000, 300000, 1000000]
+)
 print(df.groupby("LIMIT_BAND")["default payment next month"].agg(["mean", "count"]))
+
+df["UTILISATION"] = df["BILL_AMT1"] / df["LIMIT_BAL"]
+print(df["UTILISATION"].describe())
+print("Below zero:", (df["UTILISATION"] < 0).sum())
+print("Above one:", (df["UTILISATION"] > 1).sum())
+
+df["UTIL_BAND"] = pd.cut(
+    df["UTILISATION"],
+    bins=[-1, 0, 0.3, 0.6, 0.9, 1.0, 7],
+    labels=[
+        "Credit balance",
+        "0-30%",
+        "30-60%",
+        "60-90%",
+        "90-100%",
+        "At or over limit",
+    ],
+    right=False,
+)
+print(
+    df.groupby("UTIL_BAND", observed=True)["default payment next month"].agg(
+        ["mean", "count"]
+    )
+)
 
 """ print(df.shape)
 df.info()

@@ -2,6 +2,10 @@ import streamlit as st
 import plotly.express as px
 from data_prep import load_data
 
+BLUE = "#4DA3FF"
+GREEN = "#34D399"
+PURPLE = "#A78BFA"
+
 st.set_page_config(page_title="CreditLens", layout="wide")
 
 # card styling
@@ -38,13 +42,13 @@ labelled["MARRIAGE"] = labelled["MARRIAGE"].replace(
 )
 
 
-def kpi_card(label, value, gradient, note=""):
+def kpi_card(label, value, accent, note=""):
     st.markdown(
         f"""
-        <div style="background:{gradient}; padding:18px 20px; border-radius:14px; color:white; margin-bottom:16px;">
-            <div style="font-size:0.85rem; opacity:0.85;">{label}</div>
-            <div style="font-size:2rem; font-weight:700;">{value}</div>
-            <div style="font-size:0.8rem; opacity:0.85;">{note}</div>
+        <div style="background:#262C52; border-left:5px solid {accent}; padding:16px 20px; border-radius:14px; min-height:118px; margin-bottom:16px; box-sizing:border-box;">
+            <div style="font-size:0.85rem; color:#9AA3C7;">{label}</div>
+            <div style="font-size:2rem; font-weight:700; color:{accent};">{value}</div>
+            <div style="font-size:0.8rem; color:#9AA3C7;">{note}</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -61,25 +65,13 @@ st.caption(
 overall_rate = df["default payment next month"].mean()
 col1, col2, col3, col4 = st.columns(4)
 with col1:
-    kpi_card("Clients", f"{len(df):,}", "linear-gradient(135deg, #3B82F6, #2563EB)")
+    kpi_card("Clients", f"{len(df):,}", BLUE)
 with col2:
-    kpi_card(
-        "Overall default rate",
-        f"{overall_rate:.2%}",
-        "linear-gradient(135deg, #F43F5E, #BE123C)",
-    )
+    kpi_card("Overall default rate", f"{overall_rate:.2%}", PURPLE)
 with col3:
-    kpi_card(
-        "Avg credit limit (NT$)",
-        f"{df['LIMIT_BAL'].mean():,.0f}",
-        "linear-gradient(135deg, #10B981, #047857)",
-    )
+    kpi_card("Avg credit limit (NT$)", f"{df['LIMIT_BAL'].mean():,.0f}", GREEN)
 with col4:
-    kpi_card(
-        "Avg age",
-        f"{df['AGE'].mean():.1f}",
-        "linear-gradient(135deg, #8B5CF6, #6D28D9)",
-    )
+    kpi_card("Avg age", f"{df['AGE'].mean():.1f}", BLUE)
 
 # chart and group sizes
 left, right = st.columns([2, 1])
@@ -116,6 +108,7 @@ with left:
             split = split_options[split_choice]
             if split == column:
                 split = None
+            min_clients = st.slider("Hide groups smaller than (clients)", 0, 300, 30)
 
         group_cols = [column] if split is None else [column, split]
         summary = labelled.groupby(group_cols)["default payment next month"].agg(
@@ -123,31 +116,26 @@ with left:
         )
         summary = summary.rename(columns={"mean": "default rate", "count": "clients"})
 
-        reliable = summary[summary["clients"] >= 30]
+        shown = summary[summary["clients"] >= min_clients]
 
         with info:
-            if len(reliable) == 0:
-                kpi_card(
-                    "Highest-risk group",
-                    "n/a",
-                    "linear-gradient(135deg, #F43F5E, #BE123C)",
-                    "No group has 30+ clients",
-                )
+            if len(shown) == 0:
+                kpi_card("Highest-risk group", "n/a", PURPLE, "No group is that large")
             else:
-                top_key = reliable["default rate"].idxmax()
-                top_rate = reliable["default rate"].max()
-                top_clients = reliable.loc[top_key, "clients"]
+                top_key = shown["default rate"].idxmax()
+                top_rate = shown["default rate"].max()
+                top_clients = shown.loc[top_key, "clients"]
                 if isinstance(top_key, tuple):
                     top_key = " / ".join(str(part) for part in top_key)
                 kpi_card(
-                    "Highest-risk group (30+ clients)",
+                    f"Highest-risk group ({min_clients}+ clients)",
                     f"{top_rate:.1%}",
-                    "linear-gradient(135deg, #F43F5E, #BE123C)",
+                    PURPLE,
                     f"{top_key} · {top_clients:,} clients",
                 )
 
         fig = px.line(
-            summary.reset_index(),
+            shown.reset_index(),
             x=column,
             y="default rate",
             color=split,
@@ -169,6 +157,7 @@ with left:
             paper_bgcolor="rgba(0,0,0,0)",
             plot_bgcolor="rgba(0,0,0,0)",
             legend_title_text="",
+            legend=dict(orientation="h", y=-0.2),
             font_color="#E8EAF6",
             margin=dict(l=0, r=0, t=10, b=0),
             height=380,
@@ -180,7 +169,7 @@ with left:
             gridcolor="rgba(255,255,255,0.08)",
             rangemode="tozero",
         )
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
 with right:
     with st.container(border=True):
@@ -194,12 +183,12 @@ with right:
 with st.container(border=True):
     st.subheader("Segment explorer")
     c1, c2, c3, c4 = st.columns(4)
-    sex = c1.multiselect("Sex", sorted(labelled["SEX"].unique()))
-    education = c2.multiselect("Education", sorted(labelled["EDUCATION"].unique()))
     pay = c3.multiselect(
-        "Repayment status (latest month)", sorted(labelled["PAY_0"].unique())
+        "Repayment Status (Latest Month)", sorted(labelled["PAY_0"].unique())
     )
+    sex = c1.multiselect("Sex", sorted(labelled["SEX"].unique()))
     marriage = c4.multiselect("Marital status", sorted(labelled["MARRIAGE"].unique()))
+    education = c2.multiselect("Education", sorted(labelled["EDUCATION"].unique()))
 
     segment = labelled
     if sex:
@@ -214,14 +203,59 @@ with st.container(border=True):
     if len(segment) == 0:
         st.warning("No clients match these filters.")
     else:
+        defaults = int(segment["default payment next month"].sum())
         seg_rate = segment["default payment next month"].mean()
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Clients in segment", f"{len(segment):,}")
-        m2.metric("Segment default rate", f"{seg_rate:.2%}")
-        m3.metric("Vs overall", f"{(seg_rate - overall_rate) * 100:+.1f} pts")
-        if len(segment) < 100:
-            st.caption("Small segment: treat this rate with caution.")
+        diff = (seg_rate - overall_rate) * 100
 
-# sample data
-with st.expander("View sample data"):
-    st.dataframe(df.head(20))
+        donut_col, stats_col = st.columns([1, 1], gap="large")
+
+        with donut_col:
+            st.markdown(
+                "<h3 style='text-align:center;'>Segment default rate</h3>",
+                unsafe_allow_html=True,
+            )
+            labels = ["Defaulted", "Did not default"]
+            fig_donut = px.pie(
+                names=labels,
+                values=[defaults, len(segment) - defaults],
+                color=labels,
+                color_discrete_map={"Defaulted": PURPLE, "Did not default": BLUE},
+                hole=0.7,
+            )
+            fig_donut.update_traces(
+                sort=False,
+                textinfo="none",
+                hovertemplate="%{label}: %{value:,} clients (%{percent})<extra></extra>",
+            )
+            fig_donut.add_annotation(
+                text=f"{seg_rate:.1%}<br><span style='font-size:15px'>default rate</span>",
+                showarrow=False,
+                font=dict(size=44, color="#E8EAF6"),
+            )
+            fig_donut.update_layout(
+                paper_bgcolor="rgba(0,0,0,0)",
+                font_color="#E8EAF6",
+                margin=dict(l=0, r=0, t=0, b=0),
+                height=280,
+                legend=dict(
+                    orientation="h", x=0.5, xanchor="center", y=-0.02, yanchor="top"
+                ),
+            )
+            st.plotly_chart(
+                fig_donut, use_container_width=True, config={"displayModeBar": False}
+            )
+
+        with stats_col:
+            kpi_card("Clients in segment", f"{len(segment):,}", BLUE)
+            if diff <= 0:
+                accent = GREEN
+                note = "Below the overall rate"
+            else:
+                accent = PURPLE
+                note = "Above the overall rate"
+            kpi_card("Vs overall", f"{diff:+.1f} pts", accent, note)
+            st.markdown(
+                f"**{defaults:,}** of **{len(segment):,}** clients in this segment defaulted."
+            )
+            if len(segment) < 100:
+                st.caption("Small segment: treat this rate with caution.")
