@@ -38,6 +38,10 @@ print(
     )
 )
 
+pay_cols = ["PAY_0", "PAY_2", "PAY_3", "PAY_4", "PAY_5", "PAY_6"]
+df["MONTHS_LATE"] = (df[pay_cols] > 0).sum(axis=1)
+print(df.groupby("MONTHS_LATE")["default payment next month"].agg(["mean", "count"]))
+
 """ print(df.shape)
 df.info()
 
