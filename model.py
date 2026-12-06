@@ -5,6 +5,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import make_pipeline
 from sklearn.metrics import confusion_matrix, precision_score, recall_score
 from sklearn.metrics import roc_auc_score
+from sklearn.model_selection import cross_val_score
 
 df = load_data()
 
@@ -51,3 +52,49 @@ coefficients = model.named_steps["logisticregression"].coef_[0]
 
 for name, value in zip(features, coefficients):
     print(f"{name}: {value:.3f}")
+
+
+def test_features(feature_list):
+    m = make_pipeline(StandardScaler(), LogisticRegression())
+    m.fit(X_train[feature_list], y_train)
+    probs = m.predict_proba(X_test[feature_list])[:, 1]
+    return roc_auc_score(y_test, probs)
+
+
+print("MONTHS_LATE only:", test_features(["MONTHS_LATE"]))
+print("PAY_0 only:", test_features(["PAY_0"]))
+print("MONTHS_LATE + PAY_0:", test_features(["MONTHS_LATE", "PAY_0"]))
+print("Without UTILISATION:", test_features(["MONTHS_LATE", "PAY_0", "LIMIT_BAL"]))
+print("All four:", test_features(features))
+
+
+def cv_auc(feature_list):
+    m = make_pipeline(StandardScaler(), LogisticRegression())
+    scores = cross_val_score(m, X_train[feature_list], y_train, cv=5, scoring="roc_auc")
+    return scores.mean(), scores.std()
+
+
+for label, cols in [
+    ("MONTHS_LATE only", ["MONTHS_LATE"]),
+    ("MONTHS_LATE + LIMIT_BAL", ["MONTHS_LATE", "LIMIT_BAL"]),
+    ("MONTHS_LATE + PAY_0 + LIMIT_BAL", ["MONTHS_LATE", "PAY_0", "LIMIT_BAL"]),
+    ("All four", features),
+]:
+    mean, spread = cv_auc(cols)
+    print(f"{label}: {mean:.3f} (+/- {spread:.3f})")
+
+
+final_features = ["MONTHS_LATE", "LIMIT_BAL"]
+final_model = make_pipeline(StandardScaler(), LogisticRegression())
+final_model.fit(X_train[final_features], y_train)
+final_probs = final_model.predict_proba(X_test[final_features])[:, 1]
+
+print("FINAL MODEL ROC-AUC on test set:", roc_auc_score(y_test, final_probs))
+for threshold in [0.4, 0.3, 0.2]:
+    flagged = final_probs >= threshold
+    print(
+        f"Threshold {threshold}: "
+        f"recall {recall_score(y_test, flagged):.2f}, "
+        f"precision {precision_score(y_test, flagged):.2f}, "
+        f"flagged {flagged.mean():.1%} of clients"
+    )
