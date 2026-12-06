@@ -1,5 +1,6 @@
 import streamlit as st
 import plotly.express as px
+import pandas as pd
 from data_prep import load_data
 
 BLUE = "#4DA3FF"
@@ -31,14 +32,37 @@ labelled = df.copy()
 labelled["SEX"] = labelled["SEX"].replace({1: "Male", 2: "Female"})
 labelled["EDUCATION"] = labelled["EDUCATION"].replace(
     {
-        1: "1 - Graduate school",
-        2: "2 - University",
-        3: "3 - High school",
-        4: "4 - Others",
+        1: "Graduate School",
+        2: "University",
+        3: "High School",
+        4: "Other",
     }
 )
 labelled["MARRIAGE"] = labelled["MARRIAGE"].replace(
     {1: "Married", 2: "Single", 3: "Others"}
+)
+labelled["UTIL_BAND"] = pd.cut(
+    labelled["UTILISATION"],
+    bins=[-1, 0, 0.3, 0.6, 0.9, 1.0, 7],
+    labels=[
+        "Credit balance",
+        "0-30%",
+        "30-60%",
+        "60-90%",
+        "90-100%",
+        "At or over limit",
+    ],
+    right=False,
+)
+labelled["LIMIT_BAND"] = pd.cut(
+    labelled["LIMIT_BAL"],
+    bins=[0, 50000, 100000, 200000, 300000, 1000000],
+    labels=["Up to 50k", "50k-100k", "100k-200k", "200k-300k", "300k+"],
+)
+labelled["AGE_BAND"] = pd.cut(
+    labelled["AGE"],
+    bins=[20, 30, 40, 50, 60, 80],
+    labels=["21-30", "31-40", "41-50", "51-60", "61+"],
 )
 
 
@@ -53,6 +77,77 @@ def kpi_card(label, value, accent, note=""):
         """,
         unsafe_allow_html=True,
     )
+
+
+def rate_chart(data, x, x_label, color=None, height=380):
+    fig = px.line(
+        data.reset_index(),
+        x=x,
+        y="default rate",
+        color=color,
+        markers=True,
+        hover_data={"clients": ":,"},
+        labels={x: x_label, "default rate": "Default rate"},
+        color_discrete_sequence=[BLUE, GREEN, PURPLE, "#94A3B8"],
+    )
+    if color is None:
+        fig.update_traces(
+            line=dict(color=BLUE, width=3),
+            marker=dict(size=9),
+            fill="tozeroy",
+            fillcolor="rgba(77,163,255,0.15)",
+        )
+    else:
+        fig.update_traces(line=dict(width=3), marker=dict(size=9))
+    fig.update_layout(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        legend_title_text="",
+        font_color="#E8EAF6",
+        margin=dict(l=0, r=0, t=10, b=0),
+        height=height,
+    )
+    fig.update_xaxes(showgrid=False)
+    fig.update_yaxes(
+        tickformat=".0%",
+        hoverformat=".1%",
+        gridcolor="rgba(255,255,255,0.08)",
+        rangemode="tozero",
+    )
+    return fig
+
+
+def group_table(summary, label):
+    rows = ""
+    max_rate = max(summary["default rate"].max(), 0.01)
+    for key, row in summary.iterrows():
+        name = " / ".join(str(k) for k in key) if isinstance(key, tuple) else str(key)
+        width = row["default rate"] / max_rate * 100
+        rows += (
+            "<tr>"
+            f"<td style='padding:7px 8px; color:#E8EAF6;'>{name}</td>"
+            "<td style='padding:7px 8px; width:48%;'>"
+            "<div style='display:flex; align-items:center; gap:8px;'>"
+            "<div style='flex:1; background:#14172B; border-radius:6px; height:8px;'>"
+            f"<div style='width:{width:.0f}%; background:{PURPLE}; height:8px; border-radius:6px;'></div>"
+            "</div>"
+            f"<span style='color:#E8EAF6; font-size:0.85rem; min-width:46px; text-align:right;'>{row['default rate']:.1%}</span>"
+            "</div></td>"
+            f"<td style='padding:7px 8px; text-align:right; color:#9AA3C7; font-size:0.85rem;'>{int(row['clients']):,}</td>"
+            "</tr>"
+        )
+    html = (
+        "<div style='max-height:380px; overflow-y:auto;'>"
+        "<table style='width:100%; border-collapse:collapse;'>"
+        "<thead><tr style='color:#9AA3C7; font-size:0.8rem; text-align:left;'>"
+        f"<th style='padding:7px 8px;'>{label}</th>"
+        "<th style='padding:7px 8px;'>Default rate</th>"
+        "<th style='padding:7px 8px; text-align:right;'>Clients</th>"
+        "</tr></thead>"
+        f"<tbody>{rows}</tbody>"
+        "</table></div>"
+    )
+    st.markdown(html, unsafe_allow_html=True)
 
 
 # title and caption
@@ -92,6 +187,7 @@ with left:
                 "Education": "EDUCATION",
                 "Marital status": "MARRIAGE",
                 "Sex": "SEX",
+                "Age band": "AGE_BAND",
             }
             choice = st.selectbox("Group clients by", list(options.keys()))
             column = options[choice]
@@ -111,9 +207,9 @@ with left:
             min_clients = st.slider("Hide groups smaller than (clients)", 0, 300, 30)
 
         group_cols = [column] if split is None else [column, split]
-        summary = labelled.groupby(group_cols)["default payment next month"].agg(
-            ["mean", "count"]
-        )
+        summary = labelled.groupby(group_cols, observed=True)[
+            "default payment next month"
+        ].agg(["mean", "count"])
         summary = summary.rename(columns={"mean": "default rate", "count": "clients"})
 
         shown = summary[summary["clients"] >= min_clients]
@@ -133,51 +229,67 @@ with left:
                     PURPLE,
                     f"{top_key} · {top_clients:,} clients",
                 )
+        st.plotly_chart(
+            rate_chart(shown, column, choice, color=split),
+            use_container_width=True,
+        )
 
-        fig = px.line(
-            shown.reset_index(),
-            x=column,
-            y="default rate",
-            color=split,
-            markers=True,
-            hover_data={"clients": ":,"},
-            labels={column: choice, "default rate": "Default rate"},
-            color_discrete_sequence=["#4DA3FF", "#F43F5E", "#10B981", "#8B5CF6"],
-        )
-        if split is None:
-            fig.update_traces(
-                line=dict(color="#4DA3FF", width=3),
-                marker=dict(size=9),
-                fill="tozeroy",
-                fillcolor="rgba(77,163,255,0.15)",
-            )
-        else:
-            fig.update_traces(line=dict(width=3), marker=dict(size=9))
-        fig.update_layout(
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
-            legend_title_text="",
-            legend=dict(orientation="h", y=-0.2),
-            font_color="#E8EAF6",
-            margin=dict(l=0, r=0, t=10, b=0),
-            height=380,
-        )
-        fig.update_xaxes(showgrid=False)
-        fig.update_yaxes(
-            tickformat=".0%",
-            hoverformat=".1%",
-            gridcolor="rgba(255,255,255,0.08)",
-            rangemode="tozero",
-        )
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
 with right:
     with st.container(border=True):
         st.subheader("Group sizes")
-        st.dataframe(
-            summary.style.format({"default rate": "{:.1%}", "clients": "{:,}"}),
+        group_table(summary, choice)
+
+# risk indicators
+left2, right2 = st.columns([2, 1])
+
+with left2:
+    with st.container(border=True):
+        st.subheader("Risk indicators")
+        controls2, info2 = st.columns([2, 1])
+
+        with controls2:
+            indicator_options = {
+                "Credit utilisation (latest bill)": "UTIL_BAND",
+                "Months late (of last 6)": "MONTHS_LATE",
+                "Credit limit (NT$)": "LIMIT_BAND",
+            }
+            indicator_choice = st.selectbox("Indicator", list(indicator_options.keys()))
+            indicator = indicator_options[indicator_choice]
+
+        indicator_summary = labelled.groupby(indicator, observed=True)[
+            "default payment next month"
+        ].agg(["mean", "count"])
+        indicator_summary = indicator_summary.rename(
+            columns={"mean": "default rate", "count": "clients"}
+        )
+        indicator_reliable = indicator_summary[indicator_summary["clients"] >= 100]
+
+        with info2:
+            if len(indicator_reliable) == 0:
+                kpi_card(
+                    "Highest-risk group", "n/a", PURPLE, "No group has 100+ clients"
+                )
+            else:
+                top_key = indicator_reliable["default rate"].idxmax()
+                top_rate = indicator_reliable["default rate"].max()
+                top_clients = indicator_reliable.loc[top_key, "clients"]
+                kpi_card(
+                    "Highest-risk group (100+ clients)",
+                    f"{top_rate:.1%}",
+                    PURPLE,
+                    f"Group: {top_key} · {top_clients:,} clients",
+                )
+
+        st.plotly_chart(
+            rate_chart(indicator_summary, indicator, indicator_choice),
             use_container_width=True,
         )
+
+with right2:
+    with st.container(border=True):
+        st.subheader("Group sizes")
+        group_table(indicator_summary, indicator_choice)
 
 # segment explorer
 with st.container(border=True):
