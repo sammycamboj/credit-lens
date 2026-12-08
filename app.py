@@ -2,6 +2,8 @@ import streamlit as st
 import plotly.express as px
 import pandas as pd
 from data_prep import load_data
+from credit_model import FEATURES, train_model
+from sklearn.metrics import precision_score, recall_score, roc_auc_score
 
 BLUE = "#4DA3FF"
 GREEN = "#34D399"
@@ -24,8 +26,19 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+
+@st.cache_resource
+def get_model():
+    return train_model()
+
+
 # load data
-df = load_data()
+@st.cache_data
+def get_data():
+    return load_data()
+
+
+df = get_data()
 
 # create labelled copy for display
 labelled = df.copy()
@@ -290,6 +303,63 @@ with right2:
     with st.container(border=True):
         st.subheader("Group sizes")
         group_table(indicator_summary, indicator_choice)
+
+# model performance
+model, y_test, test_probs = get_model()
+
+with st.container(border=True):
+    st.subheader("Model performance (held-out test set)")
+    threshold = st.slider(
+        "Flag clients whose estimated default probability is at least",
+        0.05,
+        0.60,
+        0.30,
+        0.05,
+    )
+    flagged = test_probs >= threshold
+    auc = roc_auc_score(y_test, test_probs)
+    recall = recall_score(y_test, flagged)
+    precision = precision_score(y_test, flagged, zero_division=0)
+
+    k1, k2, k3, k4 = st.columns(4)
+    with k1:
+        kpi_card("ROC-AUC", f"{auc:.3f}", BLUE, "Ranking ability (0.5 = coin flip)")
+    with k2:
+        kpi_card("Recall", f"{recall:.0%}", GREEN, "Share of defaulters caught")
+    with k3:
+        kpi_card(
+            "Precision", f"{precision:.0%}", PURPLE, "Share of flags that are right"
+        )
+    with k4:
+        kpi_card(
+            "Clients flagged",
+            f"{flagged.mean():.1%}",
+            BLUE,
+            "of the 6,000 test clients",
+        )
+    st.caption(
+        "Educational model on 2005 Taiwanese data. Not a real lending decision tool."
+    )
+
+# hypothetical client
+with st.container(border=True):
+    st.subheader("Try a hypothetical client")
+    a, b, c = st.columns(3)
+    months_late = a.slider("Months late (of last 6)", 0, 6, 0)
+    limit = b.slider("Credit limit (NT$)", 10000, 1000000, 150000, 10000)
+
+    client = pd.DataFrame([[months_late, limit]], columns=FEATURES)
+    prob = model.predict_proba(client)[0, 1]
+
+    with c:
+        if prob >= threshold:
+            note = f"Would be flagged at the {threshold:.2f} threshold"
+        else:
+            note = f"Would not be flagged at the {threshold:.2f} threshold"
+        kpi_card("Estimated default probability", f"{prob:.1%}", PURPLE, note)
+    st.caption(
+        "Illustration only. Based on a simple model of 2005 Taiwanese data, not a real lending decision."
+    )
 
 # segment explorer
 with st.container(border=True):
