@@ -2,16 +2,33 @@ import streamlit as st
 import plotly.express as px
 import pandas as pd
 from data_prep import load_data
-from credit_model import FEATURES, train_model
+from credit_model import FEATURES, train_boosted_model, train_model
 from sklearn.metrics import precision_score, recall_score, roc_auc_score
 
+# colour palette used everywhere so the charts and tiles match
 BLUE = "#4DA3FF"
 GREEN = "#34D399"
 PURPLE = "#A78BFA"
 
+PAY_LABELS = {
+    -2: "-2: undocumented code",
+    -1: "-1: paid duly",
+    0: "0: undocumented code",
+    1: "1 month late",
+    2: "2 months late",
+    3: "3 months late",
+    4: "4 months late",
+    5: "5 months late",
+    6: "6 months late",
+    7: "7 months late",
+    8: "8 months late",
+}
+
+
 st.set_page_config(page_title="CreditLens", layout="wide")
 
-# card styling
+# streamlit "card" simulation, restyled the bordered containers
+# with a bit of css instead. the testid is just what streamlit calls them
 st.markdown(
     """
     <style>
@@ -27,12 +44,19 @@ st.markdown(
 )
 
 
+# file is rerun everytime someone touches a widget, so the model would retrain every time. cache_resource keeps it in memory
+# cache_resource keeps the trained models in memory so they only train once
 @st.cache_resource
 def get_model():
     return train_model()
 
 
-# load data
+@st.cache_resource
+def get_boosted():
+    return train_boosted_model()
+
+
+# cache_data is the same idea but for plain data (dataframes etc)
 @st.cache_data
 def get_data():
     return load_data()
@@ -40,9 +64,10 @@ def get_data():
 
 df = get_data()
 
-# create labelled copy for display
+# relabel some columns for better display in the app.
 labelled = df.copy()
 labelled["SEX"] = labelled["SEX"].replace({1: "Male", 2: "Female"})
+# anything not in these maps just keeps its original number
 labelled["EDUCATION"] = labelled["EDUCATION"].replace(
     {
         1: "Graduate School",
@@ -54,6 +79,10 @@ labelled["EDUCATION"] = labelled["EDUCATION"].replace(
 labelled["MARRIAGE"] = labelled["MARRIAGE"].replace(
     {1: "Married", 2: "Single", 3: "Others"}
 )
+# bucket utilisation (bill / limit) into bands so there's a readable x axis.
+# right=False means each bin includes its left edge, so exactly 0% lands in
+# "0-30%" and only negative values count as a credit balance.
+# the 7 is just a big catch-all upper edge for anyone way over their limit
 labelled["UTIL_BAND"] = pd.cut(
     labelled["UTILISATION"],
     bins=[-1, 0, 0.3, 0.6, 0.9, 1.0, 7],
@@ -67,11 +96,13 @@ labelled["UTIL_BAND"] = pd.cut(
     ],
     right=False,
 )
+# same idea for credit limit (this one uses the default right=True)
 labelled["LIMIT_BAND"] = pd.cut(
     labelled["LIMIT_BAL"],
     bins=[0, 50000, 100000, 200000, 300000, 1000000],
     labels=["Up to 50k", "50k-100k", "100k-200k", "200k-300k", "300k+"],
 )
+# age, in 10 year chunks
 labelled["AGE_BAND"] = pd.cut(
     labelled["AGE"],
     bins=[20, 30, 40, 50, 60, 80],
@@ -80,6 +111,7 @@ labelled["AGE_BAND"] = pd.cut(
 
 
 def kpi_card(label, value, accent, note=""):
+    # little stat tile: small label, big coloured number, small note underneath.
     st.markdown(
         f"""
         <div style="background:#262C52; border-left:5px solid {accent}; padding:16px 20px; border-radius:14px; min-height:118px; margin-bottom:16px; box-sizing:border-box;">
@@ -93,6 +125,9 @@ def kpi_card(label, value, accent, note=""):
 
 
 def rate_chart(data, x, x_label, color=None, height=380):
+    # data is a summary table with "default rate" and "clients" columns,
+    # indexed by the group. reset_index turns the index back into a column
+    # so plotly can use it as x
     fig = px.line(
         data.reset_index(),
         x=x,
@@ -103,6 +138,8 @@ def rate_chart(data, x, x_label, color=None, height=380):
         labels={x: x_label, "default rate": "Default rate"},
         color_discrete_sequence=[BLUE, GREEN, PURPLE, "#94A3B8"],
     )
+    # one line gets the shaded area under it, multiple lines would
+    # just turn into a mess of overlapping fills
     if color is None:
         fig.update_traces(
             line=dict(color=BLUE, width=3),
@@ -112,6 +149,7 @@ def rate_chart(data, x, x_label, color=None, height=380):
         )
     else:
         fig.update_traces(line=dict(width=3), marker=dict(size=9))
+    # transparent backgrounds so the card colour shows through
     fig.update_layout(
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
@@ -121,6 +159,8 @@ def rate_chart(data, x, x_label, color=None, height=380):
         height=height,
     )
     fig.update_xaxes(showgrid=False)
+    # rangemode tozero so a small difference doesn't look huge
+    # because the axis started at, say, 15%
     fig.update_yaxes(
         tickformat=".0%",
         hoverformat=".1%",
@@ -131,10 +171,16 @@ def rate_chart(data, x, x_label, color=None, height=380):
 
 
 def group_table(summary, label):
+    # builds the "group sizes" table by hand as html so each row can have
+    # a little bar next to the default rate
     rows = ""
+    # the max(..., 0.01) stops a divide by zero if every rate is 0
     max_rate = max(summary["default rate"].max(), 0.01)
     for key, row in summary.iterrows():
+        # when i split by a second column the index is a tuple,
+        #  join the parts into one name
         name = " / ".join(str(k) for k in key) if isinstance(key, tuple) else str(key)
+        # bar width is relative to the biggest rate, not out of 100%
         width = row["default rate"] / max_rate * 100
         rows += (
             "<tr>"
@@ -149,6 +195,7 @@ def group_table(summary, label):
             f"<td style='padding:7px 8px; text-align:right; color:#9AA3C7; font-size:0.85rem;'>{int(row['clients']):,}</td>"
             "</tr>"
         )
+    # wrap the rows in a table that scrolls if there are lots of groups
     html = (
         "<div style='max-height:380px; overflow-y:auto;'>"
         "<table style='width:100%; border-collapse:collapse;'>"
@@ -163,13 +210,11 @@ def group_table(summary, label):
     st.markdown(html, unsafe_allow_html=True)
 
 
-# title and caption
-st.title("CreditLens View")
-st.caption(
-    "Educational analysis of 2005 Taiwanese credit card data. Not a real lending decision tool."
-)
+# page header
+st.title("CreditLens")
+st.caption("Educational analysis of 2005 Taiwanese credit card data.")
 
-# KPI tiles
+# top row of tiles. default column is 0/1 so the mean is the default rate
 overall_rate = df["default payment next month"].mean()
 col1, col2, col3, col4 = st.columns(4)
 with col1:
@@ -181,7 +226,7 @@ with col3:
 with col4:
     kpi_card("Avg age", f"{df['AGE'].mean():.1f}", BLUE)
 
-# chart and group sizes
+# main section: chart on the left (2/3 width), group table on the right (1/3)
 left, right = st.columns([2, 1])
 
 with left:
@@ -190,6 +235,7 @@ with left:
         controls, info = st.columns([2, 1])
 
         with controls:
+            # label for the dropdown -> actual column name
             options = {
                 "Repayment status: Sep (latest)": "PAY_0",
                 "Repayment status: Aug": "PAY_2",
@@ -205,6 +251,7 @@ with left:
             choice = st.selectbox("Group clients by", list(options.keys()))
             column = options[choice]
 
+            # optional second grouping, draws one line per category
             split_options = {
                 "None": None,
                 "Sex": "SEX",
@@ -215,11 +262,16 @@ with left:
                 "Split into lines by", list(split_options.keys())
             )
             split = split_options[split_choice]
+            # can't group and split by the same thing, so ignore the split
             if split == column:
                 split = None
+            # tiny groups give wild rates (2 of 3 defaulted = 67%), so let
+            # the user hide them
             min_clients = st.slider("Hide groups smaller than (clients)", 0, 300, 30)
 
         group_cols = [column] if split is None else [column, split]
+        # mean of the 0/1 default column = default rate, count = group size.
+        # observed=True so empty categories from pd.cut don't show up
         summary = labelled.groupby(group_cols, observed=True)[
             "default payment next month"
         ].agg(["mean", "count"])
@@ -231,9 +283,11 @@ with left:
             if len(shown) == 0:
                 kpi_card("Highest-risk group", "n/a", PURPLE, "No group is that large")
             else:
+                # idxmax gives the label of the row with the biggest rate
                 top_key = shown["default rate"].idxmax()
                 top_rate = shown["default rate"].max()
                 top_clients = shown.loc[top_key, "clients"]
+                # turn a tuple label into text before it goes in the f-string
                 if isinstance(top_key, tuple):
                     top_key = " / ".join(str(part) for part in top_key)
                 kpi_card(
@@ -251,9 +305,11 @@ with left:
 with right:
     with st.container(border=True):
         st.subheader("Group sizes")
+        # note this uses the full summary, not shown, so the groups hidden
+        # from the chart still appear here with their sizes
         group_table(summary, choice)
 
-# risk indicators
+# second section, same layout: chart on the left, table on the right
 left2, right2 = st.columns([2, 1])
 
 with left2:
@@ -276,6 +332,8 @@ with left2:
         indicator_summary = indicator_summary.rename(
             columns={"mean": "default rate", "count": "clients"}
         )
+        # fixed cutoff of 100 here (no slider) so the "highest-risk" tile
+        # doesn't just point at some tiny band
         indicator_reliable = indicator_summary[indicator_summary["clients"] >= 100]
 
         with info2:
@@ -305,10 +363,22 @@ with right2:
         group_table(indicator_summary, indicator_choice)
 
 # model performance
+# get_model returns the fitted logistic regression plus the test labels and
+# the probabilities it predicted for the test set
 model, y_test, test_probs = get_model()
 
 with st.container(border=True):
     st.subheader("Model performance (held-out test set)")
+    model_choice = st.radio(
+        "Model",
+        [
+            "Logistic regression (2 features, explainable)",
+            "Gradient boosting (full payment history)",
+        ],
+        horizontal=True,
+    )
+    # this threshold also gets reused by the hypothetical client below.
+    # lower = flag more people (catch more defaulters. more false alarms)
     threshold = st.slider(
         "Flag clients whose estimated default probability is at least",
         0.05,
@@ -316,8 +386,18 @@ with st.container(border=True):
         0.30,
         0.05,
     )
-    flagged = test_probs >= threshold
-    auc = roc_auc_score(y_test, test_probs)
+
+    # the boosted model only returns (model, probs), probs are used
+    if model_choice.startswith("Gradient"):
+        _, shown_probs = get_boosted()
+    else:
+        shown_probs = test_probs
+
+    # turn probabilities into yes/no flags using the threshold
+    flagged = shown_probs >= threshold
+    # auc uses the raw probabilities (no threshold), recall and precision
+    # use the flags. zero_division=0 avoids an error if nobody gets flagged
+    auc = roc_auc_score(y_test, shown_probs)
     recall = recall_score(y_test, flagged)
     precision = precision_score(y_test, flagged, zero_division=0)
 
@@ -331,6 +411,8 @@ with st.container(border=True):
             "Precision", f"{precision:.0%}", PURPLE, "Share of flags that are right"
         )
     with k4:
+        # mean of a True/False array = fraction of True
+        # (the 6,000 is hardcoded, so update it if the train/test split changes)
         kpi_card(
             "Clients flagged",
             f"{flagged.mean():.1%}",
@@ -341,14 +423,18 @@ with st.container(border=True):
         "Educational model on 2005 Taiwanese data. Not a real lending decision tool."
     )
 
-# hypothetical client
+# hypothetical client: plug in values and see what the logistic model says
 with st.container(border=True):
     st.subheader("Try a hypothetical client")
     a, b, c = st.columns(3)
     months_late = a.slider("Months late (of last 6)", 0, 6, 0)
     limit = b.slider("Credit limit (NT$)", 10000, 1000000, 150000, 10000)
 
+    # one row dataframe. the columns have to match FEATURES, the same
+    # names and order the model was trained on
     client = pd.DataFrame([[months_late, limit]], columns=FEATURES)
+    # predict_proba gives [P(no default), P(default)], so [0, 1] is the
+    # default probability for our one client
     prob = model.predict_proba(client)[0, 1]
 
     with c:
@@ -361,17 +447,24 @@ with st.container(border=True):
         "Illustration only. Based on a simple model of 2005 Taiwanese data, not a real lending decision."
     )
 
-# segment explorer
+# segment explorer: pick any mix of filters and see that slice of clients
 with st.container(border=True):
     st.subheader("Segment explorer")
     c1, c2, c3, c4 = st.columns(4)
+    # the variables are assigned out of order so they match the left to right
+    # layout i wanted (sex, education, pay status, marriage)
     pay = c3.multiselect(
-        "Repayment Status (Latest Month)", sorted(labelled["PAY_0"].unique())
+        "Repayment status (latest month)",
+        sorted(df["PAY_0"].unique()),
+        format_func=lambda code: PAY_LABELS.get(code, f"{code} months late"),
     )
+
     sex = c1.multiselect("Sex", sorted(labelled["SEX"].unique()))
     marriage = c4.multiselect("Marital status", sorted(labelled["MARRIAGE"].unique()))
     education = c2.multiselect("Education", sorted(labelled["EDUCATION"].unique()))
 
+    # an empty multiselect means "no filter", so only filter when something
+    # is picked. each filter narrows the previous result
     segment = labelled
     if sex:
         segment = segment[segment["SEX"].isin(sex)]
@@ -382,21 +475,26 @@ with st.container(border=True):
     if marriage:
         segment = segment[segment["MARRIAGE"].isin(marriage)]
 
+    # filters can be strict enough to match nobody, which would break the
+    # mean below, so check first
     if len(segment) == 0:
         st.warning("No clients match these filters.")
     else:
         defaults = int(segment["default payment next month"].sum())
         seg_rate = segment["default payment next month"].mean()
+        # difference from the overall rate in percentage points
         diff = (seg_rate - overall_rate) * 100
 
         donut_col, stats_col = st.columns([1, 1], gap="large")
 
         with donut_col:
+            # html heading instead of st.subheader so i can centre it
             st.markdown(
                 "<h3 style='text-align:center;'>Segment default rate</h3>",
                 unsafe_allow_html=True,
             )
             labels = ["Defaulted", "Did not default"]
+            # hole=0.7 turns the pie into a donut with room for the number
             fig_donut = px.pie(
                 names=labels,
                 values=[defaults, len(segment) - defaults],
@@ -404,11 +502,14 @@ with st.container(border=True):
                 color_discrete_map={"Defaulted": PURPLE, "Did not default": BLUE},
                 hole=0.7,
             )
+            # sort=False keeps the slices in my order, textinfo none hides
+            # the labels on the slices, the hover text shows the counts
             fig_donut.update_traces(
                 sort=False,
                 textinfo="none",
                 hovertemplate="%{label}: %{value:,} clients (%{percent})<extra></extra>",
             )
+            # big number in the middle of the donut
             fig_donut.add_annotation(
                 text=f"{seg_rate:.1%}<br><span style='font-size:15px'>default rate</span>",
                 showarrow=False,
@@ -429,6 +530,7 @@ with st.container(border=True):
 
         with stats_col:
             kpi_card("Clients in segment", f"{len(segment):,}", BLUE)
+            # green if this segment is safer than average, purple if riskier
             if diff <= 0:
                 accent = GREEN
                 note = "Below the overall rate"
@@ -439,6 +541,7 @@ with st.container(border=True):
             st.markdown(
                 f"**{defaults:,}** of **{len(segment):,}** clients in this segment defaulted."
             )
+            # small samples bounce around a lot, so warn the reader
             if len(segment) < 100:
                 st.caption("Small segment: treat this rate with caution.")
 

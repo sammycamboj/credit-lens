@@ -98,3 +98,59 @@ for threshold in [0.4, 0.3, 0.2]:
         f"precision {precision_score(y_test, flagged):.2f}, "
         f"flagged {flagged.mean():.1%} of clients"
     )
+
+from sklearn.model_selection import cross_val_score
+
+pay_cols = ["PAY_0", "PAY_2", "PAY_3", "PAY_4", "PAY_5", "PAY_6"]
+more_features = ["LIMIT_BAL"] + pay_cols
+
+train_df = df.loc[y_train.index]
+model = make_pipeline(StandardScaler(), LogisticRegression())
+scores = cross_val_score(
+    model, train_df[more_features], y_train, cv=5, scoring="roc_auc"
+)
+print(scores.mean())
+
+train_df = df.loc[y_train.index].copy()
+train_df["MAX_DELAY"] = train_df[pay_cols].max(axis=1).clip(lower=0)
+
+features = ["MONTHS_LATE", "LIMIT_BAL", "MAX_DELAY"]
+model = make_pipeline(StandardScaler(), LogisticRegression())
+scores = cross_val_score(model, train_df[features], y_train, cv=5, scoring="roc_auc")
+print(scores.mean())
+
+train_df["PAID_RATIO"] = (
+    train_df["PAY_AMT1"] / train_df["BILL_AMT2"].clip(lower=1)
+).clip(upper=1)
+
+features = ["MONTHS_LATE", "LIMIT_BAL", "PAID_RATIO"]
+model = make_pipeline(StandardScaler(), LogisticRegression())
+scores = cross_val_score(model, train_df[features], y_train, cv=5, scoring="roc_auc")
+print(scores.mean())
+
+from sklearn.ensemble import HistGradientBoostingClassifier
+
+all_features = (
+    ["LIMIT_BAL"]
+    + pay_cols
+    + [f"BILL_AMT{i}" for i in range(1, 7)]
+    + [f"PAY_AMT{i}" for i in range(1, 7)]
+)
+gb = HistGradientBoostingClassifier(random_state=42)
+scores = cross_val_score(gb, train_df[all_features], y_train, cv=5, scoring="roc_auc")
+print(scores.mean())
+
+gb.fit(train_df[all_features], y_train)
+
+test_df = df.loc[y_test.index]
+test_probs_gb = gb.predict_proba(test_df[all_features])[:, 1]
+print(roc_auc_score(y_test, test_probs_gb))
+
+for t in [0.4, 0.3, 0.2]:
+    flagged = test_probs_gb >= t
+    print(
+        t,
+        recall_score(y_test, flagged),
+        precision_score(y_test, flagged),
+        flagged.mean(),
+    )
