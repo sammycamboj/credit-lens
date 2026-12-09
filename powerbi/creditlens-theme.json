@@ -1,0 +1,38 @@
+{
+  "name": "CreditLens Navy",
+  "dataColors": ["#4DA3FF", "#34D399", "#A78BFA", "#94A3B8", "#F59E0B", "#F472B6"],
+  "background": "#1E2340",
+  "foreground": "#FFFFFF",
+  "foregroundNeutralSecondary": "#E8EAF6",
+  "foregroundNeutralTertiary": "#94A3B8",
+  "tableAccent": "#4DA3FF",
+  "textClasses": {
+    "callout": { "color": "#FFFFFF" },
+    "title": { "color": "#FFFFFF" },
+    "header": { "color": "#FFFFFF" },
+    "label": { "color": "#E8EAF6" }
+  },
+  "visualStyles": {
+    "page": {
+      "*": {
+        "background": [{ "color": { "solid": { "color": "#14172B" } }, "transparency": 0 }]
+      }
+    },
+    "*": {
+      "*": {
+        "background": [{ "color": { "solid": { "color": "#1E2340" } }, "transparency": 0 }],
+        "border": [{ "show": false }],
+        "title": [{ "fontColor": { "solid": { "color": "#FFFFFF" } } }],
+        "subTitle": [{ "fontColor": { "solid": { "color": "#E8EAF6" } } }],
+        "labels": [{ "color": { "solid": { "color": "#FFFFFF" } } }],
+        "categoryAxis": [{ "labelColor": { "solid": { "color": "#E8EAF6" } }, "gridlineColor": { "solid": { "color": "#2E3560" } } }],
+        "valueAxis": [{ "labelColor": { "solid": { "color": "#E8EAF6" } }, "gridlineColor": { "solid": { "color": "#2E3560" } } }]
+      }
+    },
+    "slicer": {
+      "*": {
+        "header": [{ "fontColor": { "solid": { "color": "#FFFFFF" } } }]
+      }
+    }
+  }
+}
