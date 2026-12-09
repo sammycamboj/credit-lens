@@ -441,3 +441,16 @@ with st.container(border=True):
             )
             if len(segment) < 100:
                 st.caption("Small segment: treat this rate with caution.")
+
+# limitations
+with st.container(border=True):
+    st.subheader("Limitations and ethics")
+    st.markdown("""
+- **Not real-time data** The data is from an open-sourced dataset from Taiwan in 2005.
+- **Not a lending tool.** The model is simple and has not been validated or audited for fairness.
+- **Correlation is not causation.** Higher credit limits are linked to lower default rates, partly because banks consider risk when setting limits.
+""")
+    st.caption(
+        "Data: I. Yeh, 'Default of Credit Card Clients', UCI Machine Learning Repository, 2009. "
+        "https://doi.org/10.24432/C55S3H (CC BY 4.0)"
+    )
